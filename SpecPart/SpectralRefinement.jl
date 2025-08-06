@@ -29,6 +29,7 @@ include("EstimateClusteringMistakes.jl")
 include("InitialPartitions.jl")
 include("FM.jl")
 include("WriteClusters.jl")
+include("SpectralCommunityDetection/CliqueGraphCut.jl")
 #include("ConvertXilinxFormatToHmetis.jl")
 
 function kahypar(fname::String)
@@ -39,10 +40,26 @@ end
 function hmetis(fname::String, Nparts::Int, UBfactor::Int, Nruns::Int, CType::Int, RType::Int, Vcycle::Int, Reconst::Int, dbglvl::Int, hmetis_exec::String)
     hmetis_log = "hmetis_log.txt"
     hmetis_cmd = hmetis_exec * " " * fname * " " * string(Nparts) * " " * string(UBfactor) * " " * string(Nruns) * " " * string(CType) * " " * string(RType) * " " * string(Vcycle) * " " * string(Reconst) * " " * string(dbglvl) * " > " * hmetis_log
+    # hmetis_cmd = hmetis_exec * " " *
+    #          fname * " " *
+    #          string(Nparts) * " " *
+    #          "-ufactor=" * string(UBfactor) * " " *
+    #          "-nruns=" * string(Nruns) * " " *
+    #          "-nvcycles=" * string(Vcycle) * " " *
+    #          "-dbglvl=" * string(dbglvl)
+    # if Reconst == 1
+    #     hmetis_cmd *= " -reconst"
+    # end
+    # hmetis_cmd *= " > " * hmetis_log
+    @info "Running hmetis command: $hmetis_cmd"
     #hmetis_cmd = `$hmetis_exec $fname $Nparts $UBfactor $Nruns $CType $RType $Vcycle $Reconst $dbglvl`
-    run(`sh -c $hmetis_cmd`, wait=true)
-    cmd = "rm " * hmetis_log
-    run(`sh -c $cmd`, wait=true)
+    # run(`sh -c $hmetis_cmd`, wait=true)
+    run(`/bin/sh -c $hmetis_cmd`, wait=true)
+    # cmd = "rm " * hmetis_log
+    # run(`sh -c $cmd`, wait=true)
+    cmd = "/bin/rm " * hmetis_log
+    run(`/bin/sh -c $cmd`, wait=true)
+
 end
 
 function Golden_Evaluator(hypergraph_file::String, pfile::String, ub_factor::Int)
@@ -191,7 +208,7 @@ function OverlayBasedClusteringAndILP(hg::String, ub_factor::Int, seeds::Vector{
     return cut_size, t_clus+t_part
 end
 
-function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20, hg::String = "", pfile::String = "", fg::String = "", Nparts::Int = 2, hyperedges_threshold::Int = 900, ub::Int = 5, nev::Int = 1, cycles::Int = 1, seed::Int = 0, best_solns::Int=10, pseed::Int=0)
+function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 80, hg::String = "", pfile::String = "", fg::String = "", Nparts::Int = 2, hyperedges_threshold::Int = 900, ub::Int = 5, nev::Int = 1, cycles::Int = 1, seed::Int = 0, best_solns::Int=10, pseed::Int=0)
     BLAS.set_num_threads(Threads.nthreads())
     hg_split = split(hg, "/")
     hg_name = hg_split[end]
@@ -251,8 +268,9 @@ function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20
 
             @info "RUNNING HMETIS ON ORIGINAL HG TO GENERATE HINT FOR SPECTRAL"
 
-            run(`hmetis $hypergraph_file "" $num_parts $ub_factor 10 1 1 0 1 0 $pseed`, wait=true)
-            #run(`hmetis_standalone/hmetis $hypergraph_file $num_parts $ub_factor 10 1 1 0 1 0`, wait=true)
+            # run(`SpecPart/hmetis $hypergraph_file "" $num_parts $ub_factor 10 1 1 0 1 0 $pseed`, wait=true)
+            hmetis(hypergraph_file, num_parts, ub_factor, 10, 1, 1, 0, 1, 0, "./SpecPart/hmetis")
+            # run(`hmetis_standalone/hmetis $hypergraph_file $num_parts $ub_factor 10 1 1 0 1 0`, wait=true)
 
             #hmetis(hg, num_parts, ub_factor, 10, 1, 1, 0, 1, 0, "zhiang_for_bodhi/hmetis/hmetis")
             pname = hg * ".part." * string(num_parts)
@@ -293,8 +311,10 @@ function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20
             
             close(f)=#
 
-            cmd = "rm " * pname
-            run(`sh -c $cmd`, wait=true)
+            # cmd = "rm " * pname
+            # run(`sh -c $cmd`, wait=true)
+            cmd = "/bin/rm " * pname
+            run(`/bin/sh -c $cmd`, wait=true)
         else
             i = 0
             f = open(pfile, "r")
@@ -316,10 +336,14 @@ function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20
     end
 
     hmetis_cut = findCutsize(partition_vector, hypergraph_processed, incidence_struct)
+    clique_cut = calculate_clique_graph_cut(hypergraph, hyperedge_pair_list, partition_vector)
+
+    hmetis_cut = hmetis_cut - clique_cut
 
     partition_vector_orig = deepcopy(partition_vector)
 
     @info "[HINT] CUT RECORDED IS $hmetis_cut"
+
 
     f = open("twgts.wts", "w")
     t_ub = (50 - ub_factor)/100
@@ -359,8 +383,8 @@ function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20
     i = 0
 
     if hypergraph_clustered.e < hyperedges_threshold
-        @info "RUNNING GUROBI AS GOLDEN PARTITIONER"
-        cmd = "python3 SpecPart/ilp_k_solver.py" * " " * hg_name_clustered * " " * string(num_parts) * " " * string(ub_factor) * " > ilp_log.txt"
+        @info "RUNNING ORTOOLS AS GOLDEN PARTITIONER"
+        cmd = "python3 SpecPart/ilp_k_solver_ortools.py" * " " * hg_name_clustered * " " * string(num_parts) * " " * string(ub_factor) * " > ilp_log.txt"
         t_part = @elapsed begin
             run(`sh -c $cmd`, wait=true)
             pname = hg_name_clustered * ".part." * string(Nparts)
@@ -380,7 +404,10 @@ function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20
         end
     else
         @info "RUNNING HMETIS AS GOLDEN PARTITIONER"
+        # println("Running hmetis on clustered hypergraph with ub factor $ub_factor and $num_parts parts, press enter to continue")
+        # readline()
         t_part = @elapsed hmetis(hg_name_clustered, num_parts, ub_factor, 10, 1, 1, 0, 1, 0, "./SpecPart/hmetis") #"SpectralCommunityDetection/hmetis")
+        # t_part = @elapsed hmetis(hg_name_clustered, num_parts, ub_factor, 10, 1, 1, 0, 1, 0, "./SpecPart/hmetis_64")
         pname = hg_name_clustered * ".part." * string(Nparts)
         f = open(pname, "r")
 
@@ -401,18 +428,24 @@ function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20
     part_area = [0, 0]
     partition_vector_top = zeros(Int, hypergraph_processed.n)
     post_tool_cut = findCutsize(partition_vector, hypergraph_clustered, incidence_struct_clustered)
+    post_tool_cut = 1e9
+
+    # clique_cut = calculate_clique_graph_cut(hypergraph, hyperedge_pair_list, partition_vector)
+    # post_tool_cut = post_tool_cut - clique_cut
 
     @info "[POST TOOL CUT] CUT RECORDED IS $post_tool_cut"
 
     tool_cut = false
 
     if post_tool_cut < global_cut
+        @info "[POST TOOL CUT] IS LESS THAN GLOBAL CUT, USING POST TOOL CUT"
         tool_cut = true
         global_cut = post_tool_cut
         global_part = partition_vector
     end
         
     if global_cut >= hmetis_cut
+        @info "[SUPERVISED SPECTRAL] USING HMETIS CUT"
 
         f = open(hg_name * "_" * string(ub_factor) * ".part." * string(num_parts), "w")
 
@@ -429,6 +462,7 @@ function SpectralHmetisRefinement(;refine_iters::Int = 4, solver_iters::Int = 20
     else
         #GoldenEvaluator(hypergraph_processed, partition_vector_orig, max_capacity, min_capacity)
         #final_part = partition
+        @info "[SUPERVISED SPECTRAL] USING SPECPART CUT"
 
         if tool_cut == true
             for i in 1:length(cclist)

@@ -1,3 +1,4 @@
+
 mutable struct TreeCutToken
     nforced_0::Int
 	nforced_1::Int 
@@ -71,10 +72,53 @@ function TreeBipartition(tree::SimpleWeightedGraphs.SimpleGraph, tree_cut_token:
 
 		tree_cut_token.ratioCost[i] = tree_cut_token.cutCost[i]/(tree_cut_token.areaUtil0[i] * tree_cut_token.areaUtil1[i])
 		tree_cut_token.tCost_v[i] = tree_cut_token.cutCost[i] + tree_cut_token.areaCost[i]
+        
+        if i != 1
+            clique_cost = cal_clique_cost(hypergraph, tree, i, tree_cut_token.pred)
+            tree_cut_token.tCost_v[i] += clique_cost
+        end
+
 	end
 
     return cutInfo
 end
+
+function cal_clique_cost(hypergraph::Hypergraph, tree::SimpleWeightedGraphs.SimpleGraph, cut_index::Int, pred::Vector{Int})
+    SimpleWeightedGraphs.rem_edge!(tree, cut_index, pred[cut_index])
+    components = SimpleWeightedGraphs.connected_components(tree)
+    part_vector = findLabels(components, hypergraph.n)
+    SimpleWeightedGraphs.add_edge!(tree, cut_index, pred[cut_index])
+
+    hyperedges_pair_list = zeros(Int, hypergraph.e, 2)
+    for i in 1:hypergraph.e
+        start_idx = hypergraph.eptr[i]
+        end_idx = hypergraph.eptr[i+1]
+        hyperedges_pair_list[i, 1] = start_idx
+        hyperedges_pair_list[i, 2] = end_idx-1
+    end
+    
+    clique_graph_cut = 0
+
+    for (i, hyperedge_pair) in enumerate(eachrow(hyperedges_pair_list))
+        start_idx = hyperedge_pair[1]
+        end_idx   = hyperedge_pair[2]
+        nodesId   = hypergraph.hedges[start_idx:end_idx]
+        nodesNum  = end_idx - start_idx + 1
+
+        num_nodes_in_part0 = count(nodeId -> part_vector[nodeId] == 1, nodesId)
+        num_nodes_in_part1 = nodesNum - num_nodes_in_part0
+
+        if nodesNum > 1
+            edge_weight = hypergraph.hwts[i] / (nodesNum - 1)
+            clique_graph_cut += edge_weight * num_nodes_in_part0 * num_nodes_in_part1
+        end
+    end
+
+    clique_cost = - clique_graph_cut 
+
+    return clique_cost
+end
+
 
 function FindBestCutOnTree(tree::SimpleWeightedGraphs.SimpleGraph, hypergraph::Hypergraph, incidence_struct::Incidence, fixed_vtxs::Pindex, capacities::Vector{Int}, ncuts::Int)
     tree_cut_token = TreeCutToken(0, 0, 0, 0, zeros(Int, hypergraph.n), zeros(Int, hypergraph.n), zeros(Int, 2), zeros(Float64, hypergraph.n),  zeros(Float64, hypergraph.n), zeros(Float64, hypergraph.n),

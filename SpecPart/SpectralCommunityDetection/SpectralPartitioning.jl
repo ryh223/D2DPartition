@@ -92,6 +92,7 @@ include("PlotEmbedding.jl")
 include("Modified_Prims.jl")
 include("BuildMetisGraph.jl")
 include("AnalyzeSpectralCuts.jl")
+include("CliqueGraphCut.jl")
 
 function metis(fname::String, seed::Int, opts::String)
     time_stamp = string(now())
@@ -103,8 +104,8 @@ function metis(fname::String, seed::Int, opts::String)
     #metis_r = `./gpmetis $fname 2 -ptype=rb -ufactor=100 -dbglvl=0` 
     metis_r = `./SpecPart/metis_script.sh $fname $num_parts $ub_factor $seed $log_name`
     run(metis_r, wait=true)
-    cmd = "rm -r " * log_name
-    run(`sh -c $cmd`, wait=true)
+    cmd = "/bin/rm -r " * log_name
+    run(`/bin/sh -c $cmd`, wait=true)
 end
 
 function WriteTreeToFile(tree::SimpleWeightedGraph, fname::String)
@@ -123,17 +124,17 @@ function ComputeTreePartition(adj_mat::SparseMatrixCSC, X::Array{Float64}, wt_ma
     tree, treeMatrix = @match opts begin
         1 => begin
         clique_graph = ModifyExpanderWts(adj_mat, X[:, 1], 1, false)
-        tree, treeMatrix = GenEigenTree(clique_graph, wt_matrix, X[:, 1], 2)
+        tree, treeMatrix = GenEigenTree(clique_graph, wt_matrix, X[:, 1], 2) #MST
         end
 
         2 => begin
         clique_graph = ModifyExpanderWts(adj_mat, X[:, 1], 1, true)
-        tree, treeMatrix = GenEigenTree(clique_graph, wt_matrix, X[:, 1], 1)
+        tree, treeMatrix = GenEigenTree(clique_graph, wt_matrix, X[:, 1], 1) #LSST
         end
 
         3 => begin
         clique_graph = ModifyExpanderWts(adj_mat, X[:, 1], 1, false)
-        tree, treeMatrix = GenEigenTree(clique_graph, wt_matrix, X[:, 1], 4)
+        tree, treeMatrix = GenEigenTree(clique_graph, wt_matrix, X[:, 1], 4) # PATH
         end
 
         4 => begin
@@ -211,7 +212,21 @@ function ComputeTreePartition(adj_mat::SparseMatrixCSC, X::Array{Float64}, wt_ma
 
     pvec_metis = MetisOnTree(hypergraph, incidence_struct, fixed_vertices, tree, treeMatrix, capacities, seed, opts)
     cut_metis = findCutsize(pvec_metis, hypergraph, incidence_struct)
+    
+    hyperedges_pair_list = zeros(Int, hypergraph.e, 2)
+    for i in 1:hypergraph.e
+        start_idx = hypergraph.eptr[i]
+        end_idx = hypergraph.eptr[i+1]
+        hyperedges_pair_list[i, 1] = start_idx
+        hyperedges_pair_list[i, 2] = end_idx-1
+    end
+    cut_clique = calculate_clique_graph_cut(hypergraph, hyperedges_pair_list, pvec_metis)
+
+    cut_metis = cut_metis - cut_clique
+
     pvec_sweep, cut_sweep = FindBestCutOnTree(tree, hypergraph, incidence_struct, fixed_vertices, capacities, 1)
+
+    
 
     #@info "Tree type: $opts :: cut recorded :: $cut_metis :: $cut_sweep"
 
@@ -220,6 +235,7 @@ function ComputeTreePartition(adj_mat::SparseMatrixCSC, X::Array{Float64}, wt_ma
     else
         return pvec_sweep, cut_sweep
     end
+    return pvec_sweep, cut_sweep
 end
 
 function METIS_Run(hypergraph::Hypergraph, tree::SimpleWeightedGraph, seed::Int, opts::String)
@@ -238,10 +254,10 @@ function METIS_Run(hypergraph::Hypergraph, tree::SimpleWeightedGraph, seed::Int,
     close(f)
 
     cut_size = FindCutSize(pvec, hypergraph), pvec
-    cmd = "rm -r " * fname
-    run(`sh -c $cmd`, wait=true)
-    cmd = "rm -r " * fname * ".part.2"
-    run(`sh -c $cmd`, wait=true)
+    cmd = "/bin/rm -r " * fname
+    run(`/bin/sh -c $cmd`, wait=true)
+    cmd = "/bin/rm -r " * fname * ".part.2"
+    run(`/bin/sh -c $cmd`, wait=true)
      
     return cut_size
 end
@@ -302,8 +318,8 @@ function RefineIteratively(pvec::Vector{Int}, hypergraph_c::Hypergraph_C, incide
     min_tree = 0
     all_tree_parts = zeros(Int, families*iters, hypergraph.n)
     tree_part_family = zeros(Int, families, hypergraph.n)
-    all_cuts = zeros(Int, families*iters)
-    list_of_cuts = zeros(Int, families)
+    all_cuts = zeros(Float32, families*iters)
+    list_of_cuts = zeros(Float32, families)
     best_family = tree_part_family
     best_list_of_cuts = list_of_cuts
     global_min_cut = min_cut
@@ -330,6 +346,10 @@ function RefineIteratively(pvec::Vector{Int}, hypergraph_c::Hypergraph_C, incide
         t_iter = @elapsed Threads.@threads for j in 1:families
             tree_part_family[j, :], list_of_cuts[j] = ComputeTreePartition(adj_mat_tree, X, wt_matrix_tree, hypergraph, incidence_struct, fixed_vertices, capacities, j, mseed)  
         end
+
+        # for j in 1:families
+        #     tree_part_family[j, :], list_of_cuts[j] = ComputeTreePartition(adj_mat_tree, X, wt_matrix_tree, hypergraph, incidence_struct, fixed_vertices, capacities, j, mseed)  
+        # end
 
         min_cut, min_tree = findmin(list_of_cuts)
         @info "[SPECTRAL ITERATION $i] MIN CUT FOUND :: $min_cut :: TREE GEN-SOLVE TIME :: $t_iter seconds"

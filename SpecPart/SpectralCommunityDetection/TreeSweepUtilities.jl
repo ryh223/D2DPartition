@@ -370,6 +370,7 @@ function analyzeCutsOnTree(H::Hypergraph, B::Incidence, vtxWts::Vector{Int}, p::
 	forcedType[forced_1] .= 1
 	forcedType[forced_01] .= 2
 
+	# create LCA query instancne
 	(rmqSparseTable, eulerLevel, eulerVecs, ~) = lca2rmq(T, 1)
 
 	child = eulerVecs[3]
@@ -388,6 +389,8 @@ function analyzeCutsOnTree(H::Hypergraph, B::Incidence, vtxWts::Vector{Int}, p::
 	end
 
 	lcaInstance = LCA(rmqSparseTable, eulerLevel, child, parent, eulerTour, eulerLevel, fts, ifts)
+
+	
 	mobileEdges = findall(x-> x==-1, forcedType)
 	(edgeDiff, edgeTerminators) = computeEdgeCuts(H, lcaInstance, mobileEdges, hyperedges_flag)
 	(edgeDiff0, edgeTerminators0) = computeEdgeCuts_f(H, p, lcaInstance, forced_0, hyperedges_flag)

@@ -1,0 +1,36 @@
+******************************************************************************
+METIS 5.0 Copyright 1998-13, Regents of the University of Minnesota
+ (HEAD: , Built on: Apr 22 2022, 18:53:13)
+ size of idx_t: 64bits, real_t: 64bits, idx_t *: 64bits
+
+Graph Information -----------------------------------------------------------
+ Name: metis_graph1.2025-08-05T08:40:28.399.gr, #Vertices: 8, #Edges: 7, #Parts: 2
+
+Options ---------------------------------------------------------------------
+ ptype=rb, objtype=cut, ctype=shem, rtype=fm, iptype=grow
+ dbglvl=0, ufactor=1.002, no2hop=NO, minconn=NO, contig=NO, nooutput=NO
+ seed=0, niter=10, ncuts=1
+
+Recursive Partitioning ------------------------------------------------------
+ - Edgecut: 2, communication volume: 4.
+
+ - Balance:
+     constraint #0:  1.000 out of 0.250
+
+ - Most overweight partition:
+     pid: 0, actual: 4, desired: 4, ratio: 1.00.
+
+ - Subdomain connectivity: max: 1, min: 1, avg: 1.00
+
+ - There are 1 non-contiguous partitions.
+   Total components after removing the cut edges: 3,
+   max components: 2 for pid: 1.
+
+Timing Information ----------------------------------------------------------
+  I/O:          		   0.000 sec
+  Partitioning: 		   0.000 sec   (METIS time)
+  Reporting:    		   0.000 sec
+
+Memory Information ----------------------------------------------------------
+  Max memory used:		   0.050 MB
+******************************************************************************
